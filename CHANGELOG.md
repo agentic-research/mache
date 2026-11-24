@@ -8,6 +8,15 @@ bumps may include breaking changes.
 
 ### Added
 
+- **`mache serve` serves a JSON array of records without ingesting it**
+  (`mache-1bf0d8`). `mache serve --schema S data.json` loads the records into
+  a temporary records db, one row each, and answers through the direct path,
+  which the engine/direct matrix holds to the engine's answers. Ingesting the
+  164,464-record Lean graph into memory took minutes on every start. A schema
+  the direct path refuses, a document that is not an array, and source
+  schemas are ingested into memory as before, and the log says why. The
+  records db is rebuilt on each start and removed on exit; it is not a cache.
+
 - **A data source served straight from its records answers `find_callers`,
   `find_definition` and `get_impact`** (`mache-1bf0d8`). The direct path (a
   `.db` whose `results(id, record)` table holds one JSON per row, projected on
