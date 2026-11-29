@@ -32,9 +32,9 @@ func writeJSON(t *testing.T, body string) string {
 
 const moduleRecords = `[{"name":"A","doc":"a","uses":["B"]},{"name":"B","doc":"b","uses":[]},{"name":"C","doc":"c","uses":["B","A"]}]`
 
-// answers is what a session asks first of a module graph: the listing, a
+// moduleAnswers is what a session asks first of a module graph: the listing, a
 // file, and who references B.
-func answers(t *testing.T, g graph.Graph) (kids []string, doc string, callers []string) {
+func moduleAnswers(t *testing.T, g graph.Graph) (kids []string, doc string, callers []string) {
 	t.Helper()
 	kids, err := g.ListChildren("mods")
 	require.NoError(t, err)
@@ -62,12 +62,12 @@ func TestServe_ARecordArrayIsServedDirectly(t *testing.T) {
 	assert.Nil(t, si, "a single file has no watcher")
 	_, direct := g.(*graph.SQLiteGraph)
 	require.True(t, direct, "served by the direct path, got %T", g)
-	kids, doc, callers := answers(t, g)
+	kids, doc, callers := moduleAnswers(t, g)
 
 	memory, _, memCleanup, err := buildMemoryServeGraph(data, schema)
 	require.NoError(t, err)
 	defer memCleanup()
-	wantKids, wantDoc, wantCallers := answers(t, memory)
+	wantKids, wantDoc, wantCallers := moduleAnswers(t, memory)
 	assert.Equal(t, wantKids, kids)
 	assert.Equal(t, wantDoc, doc)
 	assert.ElementsMatch(t, wantCallers, callers)
