@@ -41,11 +41,10 @@ jobs:
   integration:
     needs: changes
     if: needs.changes.outputs.heavy == 'true'
+    runs-on: ${{ matrix.os }}
     strategy:
       matrix:
-        os: [ubuntu-latest, macos-latest]
-      fail-fast: false
-    runs-on: ${{ matrix.os }}
+        os: [ubuntu-latest]
     name: integration (${{ matrix.os }})
     steps:
       - name: Checkout code
@@ -70,44 +69,46 @@ jobs:
         # exact SHA-pinned published Leyline artifact before Go tests run.
         run: task test -- -run TestIntegration -v ./tests/
 
-      # Large-tier whole-repo E2E is gated out of the -race unit run in ci.yml
-      # because -race + pure-Go SQLite over the whole repo blows the 20m budget
-      # (mache-4f3840). Keep the sentinel and distinct-corpora invocations
-      # separate so each suite owns its timeout and verbose progress is visible.
-      # One `go test` invocation PER BACKEND, so each gets its own -timeout
-      # budget sized to the work it actually does (mache-f06138).
-      #
-      # It used to run both backends in one process against a single 25m
-      # budget, and the macOS runner finished in 22m53s on a re-run of the
-      # commit that had just timed out at 25m0s — under two minutes of
-      # headroom, so runner variance decided the outcome rather than the code.
-      # Measured locally: 102s for both, 40s memory, 70s sqlite. The budget
-      # was therefore sized against the SUM while the slowest single unit of
-      # work is ~70% of it. Splitting also names which backend hung instead of
-      # reporting "the test timed out", and removes the duplicate leyline
-      # parse of the same immutable tree that one shared process performed.
-      #
-      # Looped rather than written twice: two near-identical steps are how the
-      # flags drift apart.
-      - name: Large-tier E2E (mache-self sentinel, per backend, no -race)
-        env:
-          MACHE_E2E_LARGE: '1'
-        run: |
-          set -euo pipefail
-          for backend in memory sqlite; do
-            echo "::group::mache-self sentinel — $backend backend"
-            go test -tags boltdb -timeout 25m -run "^TestE2E_MacheOnMache\$/$backend" -v ./internal/mcpserve/ 2>&1 \
-              | sed '/\[WARN\] duplicate construct name/d'
-            echo "::endgroup::"
-          done
+      - name: Large-tier E2E (no -race)
+        # Per-backend budgets and why are in the Taskfile target.
+        run: task test:e2e:large
 
-      - name: Large-tier E2E (distinct real corpora, no -race)
+  # macOS runs the same steps but does not gate merges: its runners are
+  # sometimes unavailable and the job is cancelled with zero steps run, which
+  # used to fail "Integration required" on code that was fine (mache-e99330).
+  # It still runs on every heavy change, and a red macOS run is a real signal
+  # to act on, just not a merge block.
+  integration-macos:
+    needs: changes
+    if: needs.changes.outputs.heavy == 'true'
+    runs-on: macos-latest
+    name: integration (macos-latest, not required)
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          lfs: true
+
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          check-latest: true
+
+      - name: Install Task
+        # See ci.yml — go install bypasses GitHub's release CDN.
         env:
-          MACHE_E2E_LARGE: '1'
-        run: |
-          set -o pipefail
-          go test -tags boltdb -timeout 25m -run '^TestE2E_RealCorpora$' -v ./internal/mcpserve/ 2>&1 \
-            | sed '/\[WARN\] duplicate construct name/d'
+          GOTOOLCHAIN: auto
+        run: go install github.com/go-task/task/v3/cmd/task@v3.50.0
+
+      - name: Run Integration Tests
+        # `task test` owns required-backend provisioning and refreshes the
+        # exact SHA-pinned published Leyline artifact before Go tests run.
+        run: task test -- -run TestIntegration -v ./tests/
+
+      - name: Large-tier E2E (no -race)
+        # Per-backend budgets and why are in the Taskfile target.
+        run: task test:e2e:large
 
   required:
     name: Integration required
