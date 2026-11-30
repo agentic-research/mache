@@ -12,18 +12,18 @@ is an answer, not a disagreement. This is ADR-0028's first
 step for data sources: the list of disagreements, before deciding which
 answer is specified. See `engine_direct_matrix_test.go` for each case.
 
-| Case | About | Tree | Content | Definitions | Callers |
-| --- | --- | --- | --- | --- | --- |
-| baseline | one record per array element, a list-valued ref, distinct names | agree | agree | agree | agree |
-| same-name records | two records render the same directory (mache-299113) | agree | agree | agree | agree |
-| missing name field | a record lacks the field its directory name is made of | agree | agree | agree | agree |
-| nested selector | a child selects an array inside each record ($.tools[*]) | direct refuses: selector inside a record | direct refuses: selector inside a record | direct refuses: selector inside a record | direct refuses: selector inside a record |
-| templated root | the root node's name is a template | direct refuses: templated root | direct refuses: templated root | direct refuses: templated root | direct refuses: templated root |
-| templated file name | a file's name is a template | agree | agree | agree | agree |
-| file name from a missing field | a file is named by a field one record lacks, so its name renders empty | agree | agree | agree | agree |
-| empty content | a file whose template renders empty for one record | agree | agree | agree | agree |
-| absent content field | a file's template names a field one record does not have | agree | agree | agree | agree |
-| dotted names | a name with dots is also defined under its last segment | agree | agree | agree | agree |
-| slash in a name | a rendered name contains / and % | agree | agree | agree | agree |
-| scalar and numeric refs | refs over a string field and a number | agree | agree | agree | agree |
-| missing ref field | a record has no value for the field its refs range over | agree | agree | agree | agree |
+| Case | About | Tree | Content | Definitions | Callers | Listing |
+| --- | --- | --- | --- | --- | --- | --- |
+| baseline | one record per array element, a list-valued ref, distinct names | agree | agree | agree | agree | agree |
+| same-name records | two records render the same directory (mache-299113) | agree | agree | agree | agree | agree |
+| missing name field | a record lacks the field its directory name is made of | agree | agree | agree | agree | agree |
+| nested selector | a child selects an array inside each record ($.tools[*]) | direct refuses: selector inside a record | direct refuses: selector inside a record | direct refuses: selector inside a record | direct refuses: selector inside a record | direct refuses: selector inside a record |
+| templated root | the root node's name is a template | direct refuses: templated root | direct refuses: templated root | direct refuses: templated root | direct refuses: templated root | direct refuses: templated root |
+| templated file name | a file's name is a template | agree | agree | agree | agree | agree |
+| file name from a missing field | a file is named by a field one record lacks, so its name renders empty | agree | agree | agree | agree | agree |
+| empty content | a file whose template renders empty for one record | agree | agree | agree | agree | agree |
+| absent content field | a file's template names a field one record does not have | agree | agree | agree | agree | agree |
+| dotted names | a name with dots is also defined under its last segment | agree | agree | agree | agree | agree |
+| slash in a name | a rendered name contains / and % | agree | agree | agree | agree | agree |
+| scalar and numeric refs | refs over a string field and a number | agree | agree | agree | agree | agree |
+| missing ref field | a record has no value for the field its refs range over | agree | agree | agree | agree | agree |
