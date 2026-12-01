@@ -289,3 +289,40 @@ func lineageMismatch(base smellBaseline, current string) error {
 	return fmt.Errorf("%w: baseline %s, scan %s; regenerate it under %s with `task smells:baseline`",
 		errLineage, base.IRLineage, current, current)
 }
+
+// onlyNewDebt narrows each rule's findings to those exceeding the baseline at
+// baselinePath — the same set newDebt reports and the ratchet fails on — for
+// renderers that publish findings outward (SARIF → code-scanning). Grandfathered
+// debt is allowed by definition; uploading it re-asserted every consumer's whole
+// baseline as open alerts (389 on rosary's main, mache-5307d5).
+//
+// It returns a COPY: the ratchet gate runs later on the unfiltered results, and
+// a gate that saw only the already-new findings could pass on real debt.
+// Findings are matched back by their relativized position, counted as a
+// multiset so identical findings at one site stay one-for-one.
+func onlyNewDebt(results []ruleRunResult, baselinePath, root string) ([]ruleRunResult, error) {
+	base, err := loadBaseline(baselinePath)
+	if err != nil {
+		return nil, fmt.Errorf("load baseline %s: %w", baselinePath, err)
+	}
+	type site struct {
+		rule, source            string
+		line, column, startByte int
+	}
+	at := func(f smellFinding) site { return site{f.RuleID, f.SourceID, f.Line, f.Column, f.StartByte} }
+	debt := map[site]int{}
+	for _, f := range newDebt(relativizeFindings(allFindings(results), root), base) {
+		debt[at(f)]++
+	}
+	out := make([]ruleRunResult, len(results))
+	for i, r := range results {
+		out[i] = ruleRunResult{rule: r.rule}
+		for j, rel := range relativizeFindings(r.findings, root) {
+			if k := at(rel); debt[k] > 0 {
+				debt[k]--
+				out[i].findings = append(out[i].findings, r.findings[j])
+			}
+		}
+	}
+	return out, nil
+}

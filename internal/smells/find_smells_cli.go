@@ -142,7 +142,14 @@ func runFindSmells(cmd *cobra.Command, _ []string) (int, error) {
 	defer func() { _ = db.Close() }()
 	// One scan for the whole invocation: the vocabulary is installed once on
 	// its connection and every rule, preflight and snippet read uses it.
-	qg, err := openSmellScan(cmd.Context(), &dbQuerier{SQLDB: lloschema.DB(db), path: findSmellsDBPath})
+	// cobra leaves Context nil when RunE is called directly (as the tests do);
+	// a nil ctx panics inside db.Conn and the deferred Close then deadlocks on
+	// the lock the panic left held, so the run hangs instead of failing.
+	ctx := cmd.Context()
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	qg, err := openSmellScan(ctx, &dbQuerier{SQLDB: lloschema.DB(db), path: findSmellsDBPath})
 	if err != nil {
 		return printAndCode(4, err)
 	}
@@ -151,7 +158,15 @@ func runFindSmells(cmd *cobra.Command, _ []string) (int, error) {
 	if results == nil {
 		return code, err
 	}
-	if err := renderResults(cmd.OutOrStdout(), results, skipped); err != nil {
+	// SARIF is published outward (code-scanning), so with --baseline it carries
+	// only the findings above it (mache-5307d5). The gate below still sees all.
+	rendered := results
+	if findSmellsFormat == "sarif" && findSmellsBaseline != "" {
+		if rendered, err = onlyNewDebt(results, findSmellsBaseline, findSmellsBaselineRoot); err != nil {
+			return printAndCode(4, err)
+		}
+	}
+	if err := renderResults(cmd.OutOrStdout(), rendered, skipped); err != nil {
 		return 0, err
 	}
 
