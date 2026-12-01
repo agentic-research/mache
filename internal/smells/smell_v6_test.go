@@ -117,3 +117,28 @@ func TestEnrichLocations_V6BackfillsByKey(t *testing.T) {
 	assert.Equal(t, 410, findings[0].StartByte)
 	assert.Equal(t, 42, findings[0].Line)
 }
+
+// A custom rule written before projection-v6 reads _ast's old columns. On a
+// v6 db SQLite says only "no such column"; the error must also say what to
+// read instead, since the cause (LLO renamed the columns, mache v0.22.0) is
+// not in the rule's repo. This is rosary's long_file_rosary, verbatim.
+func TestSmells_ARuleOnRawASTColumnsIsToldToReadTheView(t *testing.T) {
+	rule := &SmellRule{
+		ID:          "long_file_rosary",
+		Requires:    []string{"_ast"},
+		ScopeColumn: "src.source_id",
+		Query: "SELECT src.source_id, src.node_id, src.start_byte, src.end_byte, src.start_row, src.start_col, src.end_row AS metric " +
+			"FROM _ast src WHERE src.node_kind = 'source_file' %s ORDER BY metric DESC, src.source_id",
+	}
+
+	_, err := RunSmellRule(context.Background(), smellSpec(t, fixturedb.LeylineV6), rule, "", 100)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "no such column", "SQLite's own message is kept")
+	assert.Contains(t, err.Error(), "v_ast", "names the view to read")
+	assert.Contains(t, err.Error(), "mache-be17ce", "names the change")
+
+	// The same rule on a projection-v4 db still runs: the hint is only for
+	// the failure, never a refusal.
+	_, err = RunSmellRule(context.Background(), smellSpec(t, fixturedb.Leyline), rule, "", 100)
+	assert.NoError(t, err)
+}
