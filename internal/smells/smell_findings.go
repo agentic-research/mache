@@ -97,7 +97,7 @@ func runSmellRuleQuery(qg *smellScan, rule *SmellRule, sourceID string, limit in
 
 	rows, err := qg.QueryRefs(query, args...)
 	if err != nil {
-		return nil, err
+		return nil, withViewHint(rule, err)
 	}
 	defer func() { _ = rows.Close() }()
 
@@ -232,6 +232,39 @@ func isFileLevel(f smellFinding) bool {
 // ErrPathShapedRule is returned for a rule marked PathShapedIDs on a database
 // whose node ids are not paths.
 var ErrPathShapedRule = errors.New("rule reads node ids as paths, which projection-v6 does not store")
+
+// viewForRawTable is the stable view for each ley-line-open table a rule
+// could name directly (mache-be17ce).
+var viewForRawTable = map[string]string{
+	"_ast":      "v_ast",
+	"nodes":     "v_nodes",
+	"node_defs": "v_defs",
+	"node_refs": "v_refs",
+}
+
+// withViewHint adds the fix to a "no such column" from a rule that names a
+// ley-line-open table in Requires. Such a rule was written against LLO's
+// column names, which projection-v6 changed (mache v0.22.0); SQLite's message
+// alone does not say so, and the change is not in the rule author's repo.
+// It reads the rule's declared tables, not its SQL, and never refuses.
+func withViewHint(rule *SmellRule, err error) error {
+	if !strings.Contains(err.Error(), "no such column") {
+		return err
+	}
+	var raw, views []string
+	for _, t := range rule.Requires {
+		if v, ok := viewForRawTable[t]; ok {
+			raw, views = append(raw, t), append(views, v)
+		}
+	}
+	if len(raw) == 0 {
+		return err
+	}
+	return fmt.Errorf("%w; this rule reads %s directly, whose columns ley-line-open's "+
+		"projection-v6 renamed (mache v0.22.0, mache-be17ce): read %s instead and name "+
+		"it in Requires (see examples/smell-rules/)",
+		err, strings.Join(raw, ", "), strings.Join(views, ", "))
+}
 
 // refuseOnOpaqueIDs refuses a PathShapedIDs rule on projection-v6, whose node
 // ids are integers: running it would answer, wrongly, rather than fail.

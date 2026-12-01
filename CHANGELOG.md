@@ -61,6 +61,14 @@ bumps may include breaking changes.
 
 ### Fixed
 
+- **A custom smell rule written against ley-line-open's old column names is
+  told what to read instead** (`mache-773df8`). Since v0.22.0 (projection-v6),
+  a rule that names `_ast`, `nodes`, `node_defs` or `node_refs` in `Requires`
+  and reads their old columns failed with only SQLite's `no such column`. The
+  error now adds which view to read (`v_ast`, `v_nodes`, `v_defs`, `v_refs`)
+  and the change behind it (`mache-be17ce`). Such a rule still runs on a
+  projection-v4 db.
+
 - **A directory listing on the direct data path says what the engine path
   says** (`mache-1bf0d8`). `list_directory` (and an NFS directory read) on a
   data source served from its records left out every file's size, and listed
