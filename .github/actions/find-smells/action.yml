@@ -99,13 +99,21 @@ runs:
           mache build . "${RUNNER_TEMP}/repo.db"
         fi
 
+    # SARIF carries only findings ABOVE the baseline (mache-5307d5): grandfathered
+    # debt is allowed by the ratchet, and uploading it turned a consumer's whole
+    # baseline into open code-scanning alerts. Exit 1 (new debt) still writes the
+    # document and must not skip the upload — the Ratchet gate step owns pass/fail.
     - name: Generate SARIF
       if: ${{ inputs.upload-sarif == 'true' }}
       shell: bash
+      env:
+        BASELINE: ${{ inputs.baseline }}
       run: |
-        set -euo pipefail
+        set -uo pipefail
+        code=0
         mache find-smells --db "${RUNNER_TEMP}/repo.db" --rule '*' --tags=gate --limit 100000 \
-          --baseline-root "$PWD" --format sarif > "${RUNNER_TEMP}/mache.sarif"
+          --baseline-root "$PWD" --baseline "$BASELINE" --format sarif > "${RUNNER_TEMP}/mache.sarif" || code=$?
+        if [ "$code" -gt 1 ]; then exit "$code"; fi
 
     - name: Upload SARIF
       if: ${{ inputs.upload-sarif == 'true' }}
