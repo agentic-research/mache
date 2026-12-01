@@ -61,6 +61,14 @@ bumps may include breaking changes.
 
 ### Fixed
 
+- **A directory listing on the direct data path says what the engine path
+  says** (`mache-1bf0d8`). `list_directory` (and an NFS directory read) on a
+  data source served from its records left out every file's size, and listed
+  a file whose name is a template as a directory. Each listed file is now
+  rendered once for its size, which is then cached. The engine/direct matrix
+  gains a Listing column that compares `ListChildStats` on both paths; every
+  case agrees.
+
 - **The direct data path renders templated file names, and refuses the two
   schema features it cannot honour** (`mache-b33274`). A file named
   `{{.kind}}.txt` is rendered per record, where the direct path used to write

@@ -73,6 +73,15 @@ func TestServe_ARecordArrayIsServedDirectly(t *testing.T) {
 	assert.ElementsMatch(t, wantCallers, callers)
 	assert.ElementsMatch(t, []string{"mods/A", "mods/C"}, callers)
 
+	// list_directory says of a record's files what the in-memory ingest says,
+	// size included: the direct path once omitted every size (mache-1bf0d8).
+	for _, dir := range []string{"mods/A", "mods/B"} {
+		want := callTool(t, makeListDirHandler(memory), map[string]any{"path": dir})
+		got := callTool(t, makeListDirHandler(g), map[string]any{"path": dir})
+		assert.JSONEq(t, want, got, dir)
+		assert.Contains(t, got, `"size": 1`, dir)
+	}
+
 	// The records db is the graph's, and goes with it.
 	dbPath := g.(*graph.SQLiteGraph).DBPath()
 	require.FileExists(t, dbPath)
