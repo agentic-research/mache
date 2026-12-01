@@ -305,12 +305,14 @@ func onlyNewDebt(results []ruleRunResult, baselinePath, root string) ([]ruleRunR
 	if err != nil {
 		return nil, fmt.Errorf("load baseline %s: %w", baselinePath, err)
 	}
-	type site struct {
+	type findingSite struct {
 		rule, source            string
 		line, column, startByte int
 	}
-	at := func(f smellFinding) site { return site{f.RuleID, f.SourceID, f.Line, f.Column, f.StartByte} }
-	debt := map[site]int{}
+	at := func(f smellFinding) findingSite {
+		return findingSite{f.RuleID, f.SourceID, f.Line, f.Column, f.StartByte}
+	}
+	debt := map[findingSite]int{}
 	for _, f := range newDebt(relativizeFindings(allFindings(results), root), base) {
 		debt[at(f)]++
 	}
