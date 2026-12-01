@@ -77,6 +77,17 @@ bumps may include breaking changes.
   gains a Listing column that compares `ListChildStats` on both paths; every
   case agrees.
 
+- **`find-smells --format sarif` honors `--baseline`, and the action passes it**
+  (`mache-5307d5`). SARIF used to carry every finding, so code-scanning showed a
+  consumer's whole grandfathered baseline as open alerts on each push to main
+  (389 on rosary, whose ratchet reported 0 new). With `--baseline`, SARIF now
+  carries only the findings above it, the set the gate fails on. The gate
+  itself still sees every finding. Consumers' existing alerts close as fixed on
+  the first main push after they bump the action pin. `find-smells` also no
+  longer hangs when run without a cobra context, as tests calling `RunE`
+  directly do: the nil context panicked in `db.Conn` and the deferred
+  `db.Close` deadlocked.
+
 - **The direct data path renders templated file names, and refuses the two
   schema features it cannot honour** (`mache-b33274`). A file named
   `{{.kind}}.txt` is rendered per record, where the direct path used to write

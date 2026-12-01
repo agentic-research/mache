@@ -3,6 +3,8 @@ package smells
 import (
 	"bytes"
 	"encoding/json"
+	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -75,4 +77,60 @@ func TestFindSmellsCLI_SARIFRender(t *testing.T) {
 	assert.NotEmpty(t, r.Locations[0].PhysicalLocation.ArtifactLocation.URI)
 	assert.GreaterOrEqual(t, r.Locations[0].PhysicalLocation.Region.StartLine, 1)
 	assert.GreaterOrEqual(t, r.Locations[0].PhysicalLocation.Region.StartColumn, 1)
+}
+
+// sarifResultCount runs find-smells --format=sarif over dbPath with the given
+// --baseline ("" for none) and returns how many results the document carries.
+func sarifResultCount(t *testing.T, dbPath, baseline string) int {
+	t.Helper()
+	findSmellsFormat = "sarif"
+	findSmellsBaseline = baseline
+	var out, errw bytes.Buffer
+	findSmellsCmd.SetOut(&out)
+	findSmellsCmd.SetErr(&errw)
+	_, err := runFindSmells(findSmellsCmd, nil)
+	require.NoError(t, err)
+	var doc struct {
+		Runs []struct {
+			Results []json.RawMessage `json:"results"`
+		} `json:"runs"`
+	}
+	require.NoError(t, json.Unmarshal(out.Bytes(), &doc), "output must be valid SARIF JSON:\n%s", out.String())
+	require.Len(t, doc.Runs, 1)
+	return len(doc.Runs[0].Results)
+}
+
+// TestFindSmellsCLI_SARIFHonorsBaseline pins mache-5307d5: with --baseline,
+// SARIF carries only the findings ABOVE the baseline — the set the ratchet
+// fails on. Uploading grandfathered debt turned every consumer's whole
+// baseline into open code-scanning alerts (389 on rosary's main), contradicting
+// the ratchet's premise that existing debt is allowed.
+func TestFindSmellsCLI_SARIFHonorsBaseline(t *testing.T) {
+	dbPath := writeSmellCLIFixture(t) // one dead_code finding: pkg/Dead
+	saved := saveCLIFlags()
+	defer saved.restore()
+	findSmellsRule = "dead_code"
+	findSmellsDBPath = dbPath
+
+	// Grandfather the fixture's one finding.
+	baselinePath := filepath.Join(t.TempDir(), "baseline.json")
+	findSmellsFormat = "ci"
+	findSmellsWriteBaseline = baselinePath
+	var sink bytes.Buffer
+	findSmellsCmd.SetOut(&sink)
+	findSmellsCmd.SetErr(&sink)
+	code, err := runFindSmells(findSmellsCmd, nil)
+	require.NoError(t, err)
+	require.Equal(t, 0, code)
+	findSmellsWriteBaseline = ""
+
+	emptyBaseline := filepath.Join(t.TempDir(), "empty.json")
+	require.NoError(t, os.WriteFile(emptyBaseline, []byte(`{"version":1,"counts":[]}`), 0o644))
+
+	assert.Equal(t, 0, sarifResultCount(t, dbPath, baselinePath),
+		"a grandfathered finding is not uploaded")
+	assert.Equal(t, 1, sarifResultCount(t, dbPath, emptyBaseline),
+		"a finding above the baseline is uploaded")
+	assert.Equal(t, 1, sarifResultCount(t, dbPath, ""),
+		"without --baseline, SARIF carries every finding (unchanged)")
 }
