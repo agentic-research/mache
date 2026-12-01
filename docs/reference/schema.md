@@ -182,6 +182,13 @@ The directory name. A Go `text/template` rendered against the match (see
   be accepted and the root never listed.
 - data (engine) over a `.db`: the root name is used verbatim, unrendered.
 
+A name that renders empty, because the record has no value for the field it
+names, is `_unnamed`, made unique like any other name (`_unnamed`,
+`_unnamed.2`, …). The record is kept, with its files, rather than dropped or
+named `<no value>`, and the directory defines no symbol, so
+`find_definition` never answers `_unnamed`. Every path does the same
+(`mache-b33274`).
+
 A rendered name that contains `/` or `%` is percent-encoded in the node ID
 (`/` → `%2F`, `%` → `%25`) so it stays one path segment; `search` and the def
 index still see the rendered text ([`segmentEscape`](../../internal/ingest/engine_walk.go)).
