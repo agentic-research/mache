@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -41,9 +42,12 @@ func buildFixtureDB(t *testing.T, bin string) string {
 
 // TestInstalledMacheServesCorrectResults drives the core MCP tools against a
 // projection the installed binary itself produced, and asserts on their
-// content. One server for all of them: the first tool call of a session pays a
-// one-off root-resolution timeout, and paying it per assertion would buy
-// nothing.
+// content. One server for all of them.
+//
+// The first call is also timed. This client declares no roots, and a server that
+// asked it for them anyway waited out the whole roots/list timeout (5 s) before
+// answering, which every client that ignores server requests paid on its first
+// call.
 func TestInstalledMacheServesCorrectResults(t *testing.T) {
 	bin := macheBinary(t)
 	db := buildFixtureDB(t, bin)
@@ -51,7 +55,10 @@ func TestInstalledMacheServesCorrectResults(t *testing.T) {
 	ctx := t.Context()
 
 	t.Run("find_definition returns the expected node id", func(t *testing.T) {
+		start := time.Now()
 		assertFindDefinition(t, ctx, client)
+		assert.Less(t, time.Since(start), 3*time.Second,
+			"the first call waited on a roots/list this client never offered to answer")
 	})
 	t.Run("find_definition discriminates — an absent symbol is not found", func(t *testing.T) {
 		assertFindDefinitionMiss(t, ctx, client)

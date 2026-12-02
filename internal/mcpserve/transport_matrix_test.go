@@ -60,7 +60,7 @@ func overviewFiles(t *testing.T, s *mcpharness.Session) int {
 // workspace from roots/list or from a ?project= token. Each cell is a fresh
 // server, driven by mcp-go's own client through mcpharness rather than a
 // hand-rolled one, which is how a client that holds no GET stream was found
-// to get no workspace at all (mache-ab00c9).
+// to get no workspace at all under mcp-go 1.5.0 (mache-ab00c9).
 func TestTransportMatrix_SameAnswerAcrossTransportsAndClients(t *testing.T) {
 	lltest.ResolveBinaryOrSkip(t)
 	mcpharness.IsolatedHome(t)
@@ -76,6 +76,11 @@ func TestTransportMatrix_SameAnswerAcrossTransportsAndClients(t *testing.T) {
 		},
 		"http, roots, GET stream held": func(t *testing.T) *mcpharness.Session {
 			return mcpharness.Served(t, fresh(t), "/mcp", mcpharness.Behavior{Roots: []string{root}, Listen: true})
+		},
+		// mcp-go 1.6.0 sends roots/list on the tool call's own POST stream, so a
+		// client that holds no GET stream gets its workspace too (mache-ab00c9).
+		"http, roots, no GET stream": func(t *testing.T) *mcpharness.Session {
+			return mcpharness.Served(t, fresh(t), "/mcp", mcpharness.Behavior{Roots: []string{root}})
 		},
 		"http, ?project= token": func(t *testing.T) *mcpharness.Session {
 			return mcpharness.Served(t, fresh(t), "/mcp", mcpharness.Behavior{Project: token})
@@ -110,22 +115,6 @@ func TestTransportMatrix_NoWorkspaceIsRefusedWithGuidance(t *testing.T) {
 			assert.Contains(t, text, "mache init")
 		})
 	}
-}
-
-// KNOWN GAP, mache-ab00c9: over HTTP, a client that answers roots/list but
-// holds no standalone GET stream never receives mache's roots/list, so it gets
-// no workspace. mcp-go 1.5.0 sends a server request made during a tool call on
-// that call's POST stream for elicitation, but queues ListRoots for the GET
-// stream only; the fix belongs there. This pins today's failure, so the day it
-// is fixed this test fails and is turned into a cell of the matrix above.
-func TestTransportMatrix_RootsWithoutAGETStreamGetNoWorkspace_mache_ab00c9(t *testing.T) {
-	lltest.ResolveBinaryOrSkip(t)
-	mcpharness.IsolatedHome(t)
-	root := matrixTree(t)
-	s := mcpharness.Served(t, newHTTPServer(serveServer(t)).Handler, "/mcp", mcpharness.Behavior{Roots: []string{root}})
-	text, isError := s.Call("get_overview", nil)
-	require.True(t, isError, "roots without a GET stream now resolve: mache-ab00c9 is fixed upstream; move this case into the matrix")
-	assert.Contains(t, text, "workspace root unavailable")
 }
 
 // `mache serve --mount` serves the composite of its mounts to every session,

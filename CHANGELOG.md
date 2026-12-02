@@ -61,6 +61,20 @@ bumps may include breaking changes.
 
 ### Fixed
 
+- **A client that answers roots but holds no GET stream gets its workspace
+  over HTTP** (`mache-ab00c9`). mcp-go 1.5.0 queued the server's roots/list
+  for the standalone GET stream only, so such a client never saw it and every
+  root-dependent call failed after 5 s with "workspace root unavailable".
+  mcp-go 1.6.0 sends it on the tool call's own POST stream; the transport
+  matrix now serves this client like every other.
+
+- **A client that declared no roots is no longer asked for them**
+  (`mache-0e9e92`). `mache serve` sent roots/list to every client on its
+  first root-dependent call, and one that ignores server requests waited out
+  the whole 5 s timeout before `--path` answered it. MCP lets a server ask
+  only a client that offered roots; the install gate now fails if that first
+  call takes 3 s.
+
 - **A custom smell rule written against ley-line-open's old column names is
   told what to read instead** (`mache-773df8`). Since v0.22.0 (projection-v6),
   a rule that names `_ast`, `nodes`, `node_defs` or `node_refs` in `Requires`
