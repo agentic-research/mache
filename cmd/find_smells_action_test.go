@@ -60,6 +60,10 @@ func TestFindSmellsAction_Contract(t *testing.T) {
 	assert.Contains(t, src, "--format sarif")
 	assert.Contains(t, src, "--write-baseline")
 	assert.Contains(t, src, "--baseline ")
+	// SARIF is filtered by the baseline, or code-scanning shows every
+	// grandfathered finding as an open alert (mache-5307d5).
+	assert.Contains(t, src, `--baseline "$BASELINE" --format sarif`,
+		"the SARIF step must pass --baseline so only new debt is uploaded")
 }
 
 // TestFindSmellsAction_TaskfileParity asserts the composite action's core

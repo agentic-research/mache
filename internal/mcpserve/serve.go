@@ -424,6 +424,9 @@ func buildServeGraph(dataSource string, schema *api.Topology) (graph.Graph, *gra
 	if g, si, cleanup, ok := serveAutoLeyline(dataSource, schema); ok {
 		return g, si, cleanup, nil
 	}
+	if g, cleanup, ok := serveRecordsDirect(dataSource, schema); ok {
+		return g, nil, cleanup, nil
+	}
 	return buildMemoryServeGraph(dataSource, schema)
 }
 

@@ -229,6 +229,38 @@ tasks:
       # both `task test`), so the bump keeps local == CI.
       - go test -tags boltdb -race -timeout 20m -v ./...
 
+  test:e2e:large:
+    desc: Large-tier whole-repo E2E (mache-self sentinel per backend, then distinct real corpora), no -race
+    deps: [leyline:ensure]
+    env:
+      MACHE_E2E_LARGE: '1'
+    cmds:
+      # Gated out of the -race unit run because -race + pure-Go SQLite over
+      # the whole repo blows the 20m budget (mache-4f3840).
+      #
+      # One `go test` invocation PER BACKEND, so each gets its own -timeout
+      # budget sized to the work it does (mache-f06138). Both backends in one
+      # process against a single 25m budget left under two minutes of headroom
+      # on the macOS runner (22m53s on a re-run of a commit that had just
+      # timed out), so runner variance decided the outcome. Measured locally:
+      # 40s memory, 70s sqlite. Splitting also names which backend hung, and
+      # the loop keeps the two invocations' flags from drifting apart.
+      #
+      # integration.yml runs this on both runners; it lives here so local ==
+      # CI and the two jobs do not each carry a copy.
+      - |
+        set -euo pipefail
+        for backend in memory sqlite; do
+          echo "::group::mache-self sentinel — $backend backend"
+          go test -tags boltdb -timeout 25m -run "^TestE2E_MacheOnMache\$/$backend" -v ./internal/mcpserve/ 2>&1 \
+            | sed '/\[WARN\] duplicate construct name/d'
+          echo "::endgroup::"
+        done
+      - |
+        set -o pipefail
+        go test -tags boltdb -timeout 25m -run '^TestE2E_RealCorpora$' -v ./internal/mcpserve/ 2>&1 \
+          | sed '/\[WARN\] duplicate construct name/d'
+
   test-coverage:
     desc: Run tests with coverage
     cmds:

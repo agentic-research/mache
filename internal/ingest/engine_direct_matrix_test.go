@@ -183,11 +183,15 @@ type observation struct {
 	content map[string]string
 	defs    map[string][]string // directory -> tokens it defines
 	callers map[string][]string // token -> caller ids
+	// listing is what a directory listing (list_directory, an NFS READDIR)
+	// says of each child: "dir", or "file" and its size. It is read through
+	// ListChildStats, which is not the ListChildren+GetNode walk above.
+	listing map[string]string
 }
 
 func observe(t *testing.T, g *graph.SQLiteGraph, roots, tokens []string) observation {
 	t.Helper()
-	o := observation{content: map[string]string{}, defs: map[string][]string{}, callers: map[string][]string{}}
+	o := observation{content: map[string]string{}, defs: map[string][]string{}, callers: map[string][]string{}, listing: map[string]string{}}
 	buf := make([]byte, 1<<14)
 	for _, root := range roots {
 		if _, err := g.GetNode(root); err != nil {
@@ -198,6 +202,17 @@ func observe(t *testing.T, g *graph.SQLiteGraph, roots, tokens []string) observa
 			kids, err := g.ListChildren(id)
 			if err != nil {
 				return
+			}
+			stats, err := g.ListChildStats(id)
+			if err != nil {
+				o.listing[id] = "ERR " + err.Error()
+			}
+			for _, s := range stats {
+				if s.IsDir {
+					o.listing[s.ID] = "dir"
+				} else {
+					o.listing[s.ID] = fmt.Sprintf("file %d", s.ContentSize)
+				}
 			}
 			for _, k := range kids {
 				o.tree = append(o.tree, k)
@@ -337,7 +352,7 @@ func matrixRow(t *testing.T, c matrixCase) []string {
 	if _, err := openDirect(t, c.schema, p); err != nil {
 		require.ErrorIs(t, err, graph.ErrDirectSchemaUnsupported, c.name)
 		reason := "direct refuses: " + refusalFeature(err)
-		return []string{c.name, reason, reason, reason, reason}
+		return []string{c.name, reason, reason, reason, reason, reason}
 	}
 	engine := observe(t, engineGraph(t, c.schema, p), roots, c.tokens)
 	direct := observe(t, directGraph(t, c.schema, p), roots, c.tokens)
@@ -352,6 +367,7 @@ func matrixRow(t *testing.T, c matrixCase) []string {
 		compare(engine.content, direct.content, func(a, b string) bool { return a == b }, quote),
 		compare(engine.defs, direct.defs, sameStrings, joinIDs),
 		compare(engine.callers, direct.callers, sameStrings, joinIDs),
+		compare(engine.listing, direct.listing, func(a, b string) bool { return a == b }, func(s string) string { return s }),
 	}
 }
 
@@ -384,13 +400,13 @@ is an answer, not a disagreement. This is ADR-0028's first
 step for data sources: the list of disagreements, before deciding which
 answer is specified. See ` + "`engine_direct_matrix_test.go`" + ` for each case.
 
-| Case | About | Tree | Content | Definitions | Callers |
-| --- | --- | --- | --- | --- | --- |
+| Case | About | Tree | Content | Definitions | Callers | Listing |
+| --- | --- | --- | --- | --- | --- | --- |
 `)
 	for i, r := range rows {
 		esc := func(s string) string { return strings.ReplaceAll(s, "|", `\|`) }
-		fmt.Fprintf(&b, "| %s | %s | %s | %s | %s | %s |\n",
-			esc(r[0]), esc(matrixCases[i].about), esc(r[1]), esc(r[2]), esc(r[3]), esc(r[4]))
+		fmt.Fprintf(&b, "| %s | %s | %s | %s | %s | %s | %s |\n",
+			esc(r[0]), esc(matrixCases[i].about), esc(r[1]), esc(r[2]), esc(r[3]), esc(r[4]), esc(r[5]))
 	}
 	return b.String()
 }

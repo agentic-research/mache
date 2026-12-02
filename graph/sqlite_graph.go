@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
-	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -427,81 +426,60 @@ func (g *SQLiteGraph) ListChildren(id string) ([]string, error) {
 // ListChildStats returns stat snapshots for all children of a directory.
 // For the nodes-table fast path, it queries the nodes table for children
 // with kind, size, and mtime — no content rendering.
-// For the legacy scan path, it uses dirChildren + schema structure.
-// ContentSize may be 0 for unvisited files (FUSE/NFS fall back to LOOKUP).
+// For the direct (legacy scan) path, it uses dirChildren + the schema, and
+// renders each listed file once to report its size.
 func (g *SQLiteGraph) ListChildStats(id string) ([]NodeStat, error) {
 	if g.useNodesTable {
 		return g.ntr.ListChildStats(id)
 	}
 
-	id = NormalizeID(id) // coverage:ignore
+	id = NormalizeID(id)
 
 	// Legacy scan path: use dirChildren + schema to determine child types
-	if id == "" { // coverage:ignore
+	if id == "" {
 		// Root: return schema root names as directory stats
-		var stats []NodeStat         // coverage:ignore
-		for _, l := range g.levels { // coverage:ignore
-			if l.isStatic { // coverage:ignore
-				stats = append(stats, NodeStat{ // coverage:ignore
-					ID:    l.staticName, // coverage:ignore
-					IsDir: true,         // coverage:ignore
-				}) // coverage:ignore
-			} // coverage:ignore
-		}
-		return stats, nil // coverage:ignore
-	}
-
-	segments := strings.Split(id, "/")                   // coverage:ignore
-	if err := g.ensureScanned(segments[0]); err != nil { // coverage:ignore
-		return nil, err // coverage:ignore
-	} // coverage:ignore
-
-	v, ok := g.dirChildren.Load(id) // coverage:ignore
-	if !ok {                        // coverage:ignore
-		return nil, ErrNotFound // coverage:ignore
-	} // coverage:ignore
-	children := v.([]string) // coverage:ignore
-
-	// Determine the schema level for this directory to know about leaf files
-	level, _ := g.walkSchema(segments) // coverage:ignore
-
-	stats := make([]NodeStat, 0, len(children)) // coverage:ignore
-	for _, childPath := range children {        // coverage:ignore
-		childBase := filepath.Base(childPath) // coverage:ignore
-		isFile := false                       // coverage:ignore
-
-		// Check if this child name matches a file leaf at the current schema level
-		if level != nil { // coverage:ignore
-			for _, f := range level.files { // coverage:ignore
-				fname := f.Name                                           // coverage:ignore
-				if !strings.Contains(fname, "{{") && fname == childBase { // coverage:ignore
-					isFile = true // coverage:ignore
-					break         // coverage:ignore
-				} // coverage:ignore
+		var stats []NodeStat
+		for _, l := range g.levels {
+			if l.isStatic {
+				stats = append(stats, NodeStat{
+					ID:    l.staticName,
+					IsDir: true,
+				})
 			}
 		}
-
-		if isFile { // coverage:ignore
-			// File node — use sizeCache if available, otherwise 0
-			var contentSize int64                              // coverage:ignore
-			if cached, ok := g.sizeCache.Load(childPath); ok { // coverage:ignore
-				contentSize = cached.(int64) // coverage:ignore
-			} // coverage:ignore
-			stats = append(stats, NodeStat{ // coverage:ignore
-				ID:          childPath,   // coverage:ignore
-				IsDir:       false,       // coverage:ignore
-				ContentSize: contentSize, // coverage:ignore
-				HasOrigin:   false,       // coverage:ignore
-			}) // coverage:ignore
-		} else { // coverage:ignore
-			// Directory node
-			stats = append(stats, NodeStat{ // coverage:ignore
-				ID:    childPath, // coverage:ignore
-				IsDir: true,      // coverage:ignore
-			}) // coverage:ignore
-		} // coverage:ignore
+		return stats, nil
 	}
-	return stats, nil // coverage:ignore
+
+	segments := strings.Split(id, "/")
+	if err := g.ensureScanned(segments[0]); err != nil {
+		return nil, err
+	}
+
+	v, ok := g.dirChildren.Load(id)
+	if !ok {
+		return nil, ErrNotFound
+	}
+	children := v.([]string)
+
+	// A child is a file when the schema says so for its own path, which also
+	// finds a file whose name is a template (mache-b33274): matching the
+	// level's file names literally listed those as directories. A file's size
+	// is its rendered length, the same number the engine path stores, so a
+	// listing says what a read will return (mache-1bf0d8). Rendering is per
+	// file listed, and GetNode caches the size for the next listing.
+	stats := make([]NodeStat, 0, len(children))
+	for _, childPath := range children {
+		if _, leaf := g.walkSchema(strings.Split(childPath, "/")); leaf == nil {
+			stats = append(stats, NodeStat{ID: childPath, IsDir: true})
+			continue
+		}
+		var size int64
+		if n, err := g.GetNode(childPath); err == nil {
+			size = n.ContentSize()
+		}
+		stats = append(stats, NodeStat{ID: childPath, ContentSize: size})
+	}
+	return stats, nil
 }
 
 func (g *SQLiteGraph) ReadContent(id string, buf []byte, offset int64) (int, error) {

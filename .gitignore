@@ -147,3 +147,6 @@ __pycache__/
 
 # release-parity reports (task release:parity)
 .parity/
+
+# Agent/session git worktrees (isolated checkouts of this repo)
+.worktrees/

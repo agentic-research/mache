@@ -8,6 +8,15 @@ bumps may include breaking changes.
 
 ### Added
 
+- **`mache serve` serves a JSON array of records without ingesting it**
+  (`mache-1bf0d8`). `mache serve --schema S data.json` loads the records into
+  a temporary records db, one row each, and answers through the direct path,
+  which the engine/direct matrix holds to the engine's answers. Ingesting the
+  164,464-record Lean graph into memory took minutes on every start. A schema
+  the direct path refuses, a document that is not an array, and source
+  schemas are ingested into memory as before, and the log says why. The
+  records db is rebuilt on each start and removed on exit; it is not a cache.
+
 - **A data source served straight from its records answers `find_callers`,
   `find_definition` and `get_impact`** (`mache-1bf0d8`). The direct path (a
   `.db` whose `results(id, record)` table holds one JSON per row, projected on
@@ -51,6 +60,33 @@ bumps may include breaking changes.
   learned from one tool works on the next.
 
 ### Fixed
+
+- **A custom smell rule written against ley-line-open's old column names is
+  told what to read instead** (`mache-773df8`). Since v0.22.0 (projection-v6),
+  a rule that names `_ast`, `nodes`, `node_defs` or `node_refs` in `Requires`
+  and reads their old columns failed with only SQLite's `no such column`. The
+  error now adds which view to read (`v_ast`, `v_nodes`, `v_defs`, `v_refs`)
+  and the change behind it (`mache-be17ce`). Such a rule still runs on a
+  projection-v4 db.
+
+- **A directory listing on the direct data path says what the engine path
+  says** (`mache-1bf0d8`). `list_directory` (and an NFS directory read) on a
+  data source served from its records left out every file's size, and listed
+  a file whose name is a template as a directory. Each listed file is now
+  rendered once for its size, which is then cached. The engine/direct matrix
+  gains a Listing column that compares `ListChildStats` on both paths; every
+  case agrees.
+
+- **`find-smells --format sarif` honors `--baseline`, and the action passes it**
+  (`mache-5307d5`). SARIF used to carry every finding, so code-scanning showed a
+  consumer's whole grandfathered baseline as open alerts on each push to main
+  (389 on rosary, whose ratchet reported 0 new). With `--baseline`, SARIF now
+  carries only the findings above it, the set the gate fails on. The gate
+  itself still sees every finding. Consumers' existing alerts close as fixed on
+  the first main push after they bump the action pin. `find-smells` also no
+  longer hangs when run without a cobra context, as tests calling `RunE`
+  directly do: the nil context panicked in `db.Conn` and the deferred
+  `db.Close` deadlocked.
 
 - **The direct data path renders templated file names, and refuses the two
   schema features it cannot honour** (`mache-b33274`). A file named

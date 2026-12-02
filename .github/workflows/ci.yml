@@ -54,10 +54,47 @@ jobs:
   test:
     needs: changes
     if: needs.changes.outputs.heavy == 'true'
-    strategy:
-      matrix:
-        os: [ubuntu-latest, macos-latest]
-    runs-on: ${{ matrix.os }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          lfs: true
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+
+      - name: Install Task
+        # Use `go install` instead of arduino/setup-task to bypass
+        # GitHub's release CDN — that download has 502'd on us
+        # (e.g., PR #284 rerun). Go's module proxy is far more
+        # reliable, and pinning the version here keeps CI
+        # reproducible. Side benefit: no Node 20 deprecation shim.
+        #
+        # GOTOOLCHAIN=auto so Go can fetch the toolchain task v3.50.0
+        # requires (>=1.25.8) without forcing the same upgrade on
+        # mache itself. setup-go v6 defaults to GOTOOLCHAIN=local.
+        env:
+          GOTOOLCHAIN: auto
+        run: go install github.com/go-task/task/v3/cmd/task@v3.50.0
+
+      - name: Build
+        run: task build
+
+      - name: Test
+        # `task test` owns required-backend provisioning and refreshes the
+        # exact SHA-pinned published Leyline artifact before Go tests run.
+        run: task test
+
+  # macOS: same steps, not a merge gate. Its runners are sometimes
+  # unavailable and the job is cancelled with zero steps run, which failed
+  # "CI required" on code that was fine (mache-e99330). It still runs on every
+  # heavy change; a red run is a signal to act on, not a merge block.
+  test-macos:
+    needs: changes
+    if: needs.changes.outputs.heavy == 'true'
+    runs-on: macos-latest
+    name: test (macos-latest, not required)
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
