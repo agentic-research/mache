@@ -303,7 +303,7 @@ Mache has two supported deployment shapes:
 **Bundle / image (canonical production path).** Mache ships its own
 [apko](https://github.com/chainguard-dev/apko) +
 [melange](https://github.com/chainguard-dev/melange) configs to produce a
-distroless OCI image (`mache:0.22.0`, ~33MB, x86_64 + aarch64). This is the
+distroless OCI image (`mache:0.23.0`, ~33MB, x86_64 + aarch64). This is the
 unit a cluster orchestrator (e.g. cloister) deploys. The image holds mache
 alone: leyline comes from a co-located daemon (over its UDS socket) or a
 runtime download, and the orchestrator's `--ipc-socket` wiring is not yet in
@@ -311,9 +311,9 @@ mache's CLI (mache-172a50). To project source without that, use the
 leyline-bundled image below.
 
 ```bash
-task image                          # → mache.tar (mache:0.22.0)
+task image                          # → mache.tar (mache:0.23.0)
 docker load -i mache.tar
-docker run --rm -i mache:0.22.0 serve --stdio /path/to/source
+docker run --rm -i mache:0.23.0 serve --stdio /path/to/source
 ```
 
 Given a fixed `melange.rsa` signing key and pinned toolchain, the build is
@@ -335,7 +335,7 @@ Its `ENTRYPOINT` is `["mache", "serve"]`, so `docker run` args append to
 `mache serve` — do **not** repeat `serve`, or you get `mache serve serve`:
 
 ```bash
-docker run --rm -i ghcr.io/agentic-research/mache:v0.22.0 --stdio /source
+docker run --rm -i ghcr.io/agentic-research/mache:v0.23.0 --stdio /source
 ```
 
 Mache declares its own source via `server.json`'s

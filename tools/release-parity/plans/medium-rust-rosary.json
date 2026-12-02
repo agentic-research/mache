@@ -40,5 +40,6 @@
   {"tool": "semantic_search", "args": {"query": "load configuration from disk"}},
   {"tool": "get_sheaf_status", "args": {}},
   {"tool": "write_file", "args": {"path": "src/bead.rs/function_item_0", "content": "pub fn requires_files(issue_type: &str) -> bool {\n    matches!(issue_type, \"bug\" | \"task\")\n}\n"}},
-  {"tool": "find_callers", "args": {"token": "requires_files"}}
+  {"tool": "find_callers", "args": {"token": "requires_files"}},
+  {"tool": "find_clones", "args": {}}
 ]

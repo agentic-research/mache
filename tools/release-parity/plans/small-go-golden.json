@@ -260,5 +260,16 @@
     "args": {
       "token": "gomod:fmt"
     }
+  },
+  {
+    "tool": "find_clones",
+    "args": {}
+  },
+  {
+    "tool": "find_clones",
+    "args": {
+      "min_nodes": 0,
+      "include_tests": true
+    }
   }
 ]
