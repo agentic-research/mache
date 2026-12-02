@@ -1,6 +1,6 @@
 ---
 status: current
-covers-version: v0.22.0
+covers-version: v0.23.0
 last-verified: 2026-07-31
 sources-of-truth:
   - internal/lang/lang.go

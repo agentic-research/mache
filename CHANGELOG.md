@@ -6,6 +6,8 @@ bumps may include breaking changes.
 
 ## [Unreleased]
 
+## [v0.23.0] — 2026-12-02
+
 ### Added
 
 - **`mache serve` serves a JSON array of records without ingesting it**
@@ -59,198 +61,24 @@ bumps may include breaking changes.
   Each tool keeps its documented name and accepts the other, so the spelling
   learned from one tool works on the next.
 
-### Fixed
+- **`list_directory` shows files leyline did not parse** (`mache-3a375a`).
+  On a projection-v7 `.db`, `_tree` records every file and directory leyline
+  saw, and it is now the authority on what a listing shows: a file no parser
+  projected (a binary, a text file in a language leyline has no parser for)
+  is listed with `"unparsed": true` and no symbol children, and a directory
+  holding only such files lists too. Every file carries `"diagnostic"` when
+  the parse recorded one (`_parse_diagnostics`), so a file that parsed with
+  errors says so where it is listed. `read_file` reads an unparsed text file
+  from the bytes leyline stored; a binary one is refused with its size.
 
-- **A client that answers roots but holds no GET stream gets its workspace
-  over HTTP** (`mache-ab00c9`). mcp-go 1.5.0 queued the server's roots/list
-  for the standalone GET stream only, so such a client never saw it and every
-  root-dependent call failed after 5 s with "workspace root unavailable".
-  mcp-go 1.6.0 sends it on the tool call's own POST stream; the transport
-  matrix now serves this client like every other.
-
-- **A client that declared no roots is no longer asked for them**
-  (`mache-0e9e92`). `mache serve` sent roots/list to every client on its
-  first root-dependent call, and one that ignores server requests waited out
-  the whole 5 s timeout before `--path` answered it. MCP lets a server ask
-  only a client that offered roots; the install gate now fails if that first
-  call takes 3 s.
-
-- **A custom smell rule written against ley-line-open's old column names is
-  told what to read instead** (`mache-773df8`). Since v0.22.0 (projection-v6),
-  a rule that names `_ast`, `nodes`, `node_defs` or `node_refs` in `Requires`
-  and reads their old columns failed with only SQLite's `no such column`. The
-  error now adds which view to read (`v_ast`, `v_nodes`, `v_defs`, `v_refs`)
-  and the change behind it (`mache-be17ce`). Such a rule still runs on a
-  projection-v4 db.
-
-- **A directory listing on the direct data path says what the engine path
-  says** (`mache-1bf0d8`). `list_directory` (and an NFS directory read) on a
-  data source served from its records left out every file's size, and listed
-  a file whose name is a template as a directory. Each listed file is now
-  rendered once for its size, which is then cached. The engine/direct matrix
-  gains a Listing column that compares `ListChildStats` on both paths; every
-  case agrees.
-
-- **`find-smells --format sarif` honors `--baseline`, and the action passes it**
-  (`mache-5307d5`). SARIF used to carry every finding, so code-scanning showed a
-  consumer's whole grandfathered baseline as open alerts on each push to main
-  (389 on rosary, whose ratchet reported 0 new). With `--baseline`, SARIF now
-  carries only the findings above it, the set the gate fails on. The gate
-  itself still sees every finding. Consumers' existing alerts close as fixed on
-  the first main push after they bump the action pin. `find-smells` also no
-  longer hangs when run without a cobra context, as tests calling `RunE`
-  directly do: the nil context panicked in `db.Conn` and the deferred
-  `db.Close` deadlocked.
-
-- **The direct data path renders templated file names, and refuses the two
-  schema features it cannot honour** (`mache-b33274`). A file named
-  `{{.kind}}.txt` is rendered per record, where the direct path used to write
-  the template text as the name and no lookup reached it. A selector inside a
-  record (`$.tools[*]`, a filter) and a templated root name are refused when
-  the db is opened, naming the node and pointing to `mache --out`; they used
-  to be accepted and served as a partial tree. The engine/direct matrix now
-  has no unexplained disagreement: ten cases agree and two are refusals.
-
-- **A missing field renders empty, never as `<no value>`** (`mache-b33274`).
-  Go's template engine prints a missing map key as the text `<no value>`, so
-  a file could hold that text and a directory could be named it, a value no
-  record had. Every printing template action now prints a missing value as
-  empty; `default`, `if`, `range` and `with` behave as before.
-
-- **A record whose name renders empty is kept as `_unnamed`, with no symbol**
-  (`mache-b33274`). On the engine path it used to be a directory named
-  `<no value>`, which also defined `<no value>` as a symbol shared by every
-  such record; on the direct path the record was dropped. It now keeps its
-  files and references on both paths, defines nothing, and a second one is
-  `_unnamed.2`. The bash, css, dockerfile, markdown and sql presets name
-  some constructs from a field no walker sets, so those nodes move from
-  `<no value>` to `_unnamed`.
-
-- **A data source served straight from its records agrees with `mache --out`
-  on three more things** (`mache-b33274`, `mache-299113`). Measured by a
-  committed matrix of twelve planted cases
-  (`internal/ingest/testdata/engine_direct_matrix.md`):
-
-  - two records that render the same directory are both served, the second
-    as `Name.2`, where the direct path served only one of them;
-  - a name containing `/` or `%` is escaped the same way on both paths, where
-    the direct path made the node unreachable;
-  - a file whose content renders empty is kept, as an empty file, on every
-    path. The engine and source projections used to drop it, so a field that
-    is present but empty looked the same as no field, and the file could not
-    be written to.
-
-- **`get_impact` no longer returns only the root for a node with two names**
-  (`mache-61faa0`). A node can define more than one token: a module its full
-  name and its short one, a method `Type.Method` and `Method`. The caller
-  lookup took one of them, by storage order, so a module whose short name
-  came first showed no callers in `get_impact` while `find_callers` listed
-  twenty. Callers are now the union over every token a node defines, derived
-  in one place for `get_impact`, `get_dataflow`, `list_directory` and the
-  mount's `callers/`, so those four cannot disagree.
-
-- **`get_overview` is fast again in `--mount` mode** (`mache-553d34`). Making
-  its totals exact (`mache-ddb631`) sent every graph that cannot count itself
-  down a 100,000-node walk with a lookup per node, and a `--mount` composite
-  is one: 14 s per call on mache's own tree, for the tool agents call first.
-  A composite's totals are now the sum of its mounts' own (0.2 s, and equal to
-  serving each tree alone), and the fallback walk is bounded by 2,000
-  directory listings, reading child kinds from each listing. A walk that stops
-  there still sets `totals_truncated`.
-
-- **`mache --out` on JSON data is linear again** (`mache-35e730`). Every
-  record re-listed all the children its shared parent directory had so far,
-  twice, from the index being written, and discarded the answer: the SQLite
-  writer derives children from each row's parent and never reads them from a
-  node. Time quadrupled with each doubling of the records: 16,000 took 295 s
-  on the reporter's machine and the 164,464-record Lean graph an estimated 28
-  hours, against 4 minutes for the same JSON in `mache serve`. 16,000 records
-  now take about 2 s where they took 29 s on the same machine, and the
-  database written is identical row for row.
-
-- **`get_overview` totals count the whole graph** (`mache-ddb631`, #820). For
-  a data projection, `total_dirs` and `total_files` counted only the top two
-  levels: 316 directories and 0 files for a graph of 164k and 658k. They are
-  now a single count where the graph can give one, else a full walk; a walk
-  that stops at its 100,000-node cap sets `totals_truncated`. Source-tree
-  projections, which count source files, are unchanged.
-
-- **`mache serve --http <source>` serves the positional source to clients
-  that declare no MCP roots** (`mache-c0bbfd`, #818). Since v0.21.1 only
-  `--stdio` honoured it; an HTTP daemon accepted the argument and then failed
-  every rootless tool call with `workspace root unavailable`. Startup now logs
-  what a rootless session will be served, and `--path`'s help no longer
-  claims a working-directory default it never had.
-
-- **A relative `serve --schema` resolves against the working directory**
-  (`mache-c0c865`, #820). With a positional data file it used to be joined
-  onto the file itself (`data.json/schema.json`). A relative path not found in
-  the working directory still resolves against the project directory, or the
-  data file's parent; with `--mount` it resolves inside each mount.
-
-- **`mache --out` exports JSON data instead of mounting it** (`mache-eb0278`,
-  #820). Every source now exports through one path, and `--out` needs no
-  mountpoint. A positional argument with `--out` but no `--data` is refused
-  with the `--data` command to run (`mache-09e85f`), rather than silently
-  exporting the default data path; with `--data` it is ignored with a warning.
-
-- **Formatting runs the pinned gofumpt, not the one on PATH** (`mache-198250`).
-  `task fmt:check` installed gofumpt v0.9.2 into GOPATH/bin, then ran
-  whichever `gofumpt` came first on PATH. After a Homebrew upgrade to 0.12.0
-  it failed on dozens of untouched files, and the local gate no longer matched
-  CI. `task fmt`, `task fmt:check` and the pre-commit hook (now
-  `task gofumpt -- -w -extra`) all run `go run mvdan.cc/gofumpt@$GOFUMPT_VERSION`
-  from a single Taskfile var. `TestGofumptRunsThePinnedVersion` fails on any
-  bare `gofumpt` in the Taskfile or the pre-commit config.
-
-- **The managed leyline daemon runs in its own state directory** (`mache-173446`).
-  It used to inherit the working directory of whatever started mache. leyline
-  before v0.31.0 can write an arena grow file at a path relative to that
-  directory (ley-line-open-f68a3a), which put a 2 MiB arena at
-  `internal/mcpserve/.grow` under `go test`, and could put one in a user's
-  repository. The daemon now always starts in `$MACHE_HOME`.
-
-### Fixed
-
-- **Smell scans no longer stall the other tools on a served graph**
-  (`mache-574dd5`). A `find_smells` scan holds one connection for its whole
-  run, about a minute on a large repository, and it drew that connection from
-  the pool every navigation tool uses (four on a served db). A few agents
-  scanning at once held all of it, and `find_definition`, `list_directory`,
-  `read_file` and the rest waited behind them. Scans now reserve from a pool
-  of their own on the same file (two connections, opened on first use, closed
-  with the graph); a scan beyond that waits for another scan or its context,
-  and navigation never waits on a scan.
-
-- **`find_smells` runs every rule on the connection its views were installed on**
-  (`mache-ee4375`). The canonical views and the materialized `v_test_nodes` /
-  `v_doc_refs` tables are TEMP, so they exist only on the connection that
-  created them. The server's graph pool holds four, and a preflight or a rule
-  could land on another one: `no such table`, or a rule silently skipped as
-  unsupported (seen intermittently in the LLO v0.30.0 parity check, #813). The
-  MCP tool, the digest and the CLI now each open one scan, a reserved
-  connection with the vocabulary installed once, and every runner takes that
-  scan. The CLI no longer caps its pool at one connection to get the same
-  effect.
-
-- **Tests no longer leak leyline daemons, and stop them in under a second**
-  (`mache-252d27`). Every test helper that gives a daemon a private home
-  (`mcpharness.IsolatedHome`, the leyline package's `e2eHome`,
-  `lltest.UseWritableTree`, `lltest.StartPinnedDaemon`) now stops the daemon
-  it started before removing that home, and fails the test if any process
-  still names the home afterwards (`internal/procscan`). `IsolatedHome`
-  registered no stop at all, so the daemon a serve-mode test's background
-  embedding trigger spawned led its own process group and outlived the test
-  binary: one orphan per package per run, found as `/tmp/mh*` daemons with
-  ppid 1 up to a day old. The leyline tests did stop theirs, but `t.Cleanup`
-  is last-in-first-out and the stop was registered before the home's
-  `os.RemoveAll`, so SIGTERM reached a daemon whose live db was already
-  unlinked; the v0.29.0 daemon then spends 30s in a pool checkout before its
-  final snapshot fails (measured 30.02s, against 0.04–0.48s with the
-  directory intact), mache's 3s budget expires, and the stop ends in SIGKILL.
-  Stopped first, the daemon exits in under half a second. The `tests/`
-  install gate stops its `mache serve` with SIGTERM instead of SIGKILL, so the
-  server runs its own daemon shutdown as it does under a supervisor.
+- **`get_diagnostics` reports what leyline's parse recorded** (`mache-3a375a`).
+  A projection-v7 `.db` carries `_parse_diagnostics`: each file that parsed
+  with error nodes (`symbol_kind` `parse`) or could not be projected at all
+  (`unprojected`), with the parse's message and position. `get_diagnostics`
+  returns those first, as LSP-shaped diagnostics with source `leyline-parse`,
+  and then the language server's. They need no LSP enrichment, so on such a
+  `.db` the tool now answers even without an `_lsp` table or a `file`
+  argument; a `kind` filter excludes them, since they are file-level.
 
 ### Changed
 
@@ -303,61 +131,6 @@ bumps may include breaking changes.
   `mache find-smells --db` (exit 4). A db that declares no projection (every
   pre-`_meta` arena and `mache build` output) and every known projection open
   as before.
-
-### Documentation
-
-- **Schema syntax reference** (`mache-4c6120`). `docs/reference/schema.md`
-  documents every field `api/schema.go` accepts — `version`, `table`,
-  `diagrams`, `file_sets`, `nodes`; `name`, `selector`, `refs`,
-  `skip_self_match`, `language`, `include`, `children`, `files`; `name`,
-  `content_template`, `content_source`, `attributes` — with the source kinds
-  it applies to, then selectors and the template context per source kind
-  (JSON engine, direct SQLite, leyline-parsed source), naming and dedup
-  (`.from_<file>`, `.N`), file sets and include, and why data projections
-  are read-only. `docs/reference/schema_test.go` fails when `api/schema.go`
-  gains a field the page does not describe, and projects every schema
-  snippet over the samples on the page, requiring the listed tree. Writing
-  it surfaced five defects, each named where it applies: `attributes.mode`
-  never applied (`mache-5689b3`), `version` never checked (`mache-56b800`),
-  `table` ignored by the engine's `.db` path (`mache-56d7dc`), the direct
-  path ignoring `selector`/`refs`/templated leaf names/`_parent`
-  (`mache-56ff85`), and `{{.doc}}` rendering `<no value>` on an undocumented
-  construct (`mache-5a1f21`). The projection helpers `examples_test.go`
-  used move to `internal/projtest`, shared by both tests.
-- **README and GETTING-STARTED match the build again** (`mache-f091d3`).
-  Each claim was checked against the binary, `--help` and live tool output.
-  The tool list is the 19 tools mache registers, with `semantic_search` marked
-  unavailable on the pinned leyline; a directory source is frozen per session,
-  not live; `_lsp` comes from `leyline lsp --merge-db`, not `leyline parse`;
-  layouts and `find_callers` output show real shapes; `--control` takes a
-  control block and does not reload the schema; FUSE runs through
-  `leyline daemon --backend fuse`; `--infer` is opt-in and tries presets
-  first; `serve --schema` on a directory is documented as ignored
-  (`mache-eade2e`). README gains a commands and environment-variable
-  reference (`MACHE_HOME`, `MACHE_NO_LEYLINE`, `MACHE_LEYLINE_BINARY`, ...).
-
-### Added
-
-- **`list_directory` shows files leyline did not parse** (`mache-3a375a`).
-  On a projection-v7 `.db`, `_tree` records every file and directory leyline
-  saw, and it is now the authority on what a listing shows: a file no parser
-  projected (a binary, a text file in a language leyline has no parser for)
-  is listed with `"unparsed": true` and no symbol children, and a directory
-  holding only such files lists too. Every file carries `"diagnostic"` when
-  the parse recorded one (`_parse_diagnostics`), so a file that parsed with
-  errors says so where it is listed. `read_file` reads an unparsed text file
-  from the bytes leyline stored; a binary one is refused with its size.
-
-- **`get_diagnostics` reports what leyline's parse recorded** (`mache-3a375a`).
-  A projection-v7 `.db` carries `_parse_diagnostics`: each file that parsed
-  with error nodes (`symbol_kind` `parse`) or could not be projected at all
-  (`unprojected`), with the parse's message and position. `get_diagnostics`
-  returns those first, as LSP-shaped diagnostics with source `leyline-parse`,
-  and then the language server's. They need no LSP enrichment, so on such a
-  `.db` the tool now answers even without an `_lsp` table or a `file`
-  argument; a `kind` filter excludes them, since they are file-level.
-
-### Changed
 
 - **leyline v0.29.0 is the pinned backend** (`mache-7bdcc6`). Its
   projection-v13 writes every comment as an occurrence and its extraction
@@ -624,6 +397,198 @@ bumps may include breaking changes.
 
 ### Fixed
 
+- **A client that answers roots but holds no GET stream gets its workspace
+  over HTTP** (`mache-ab00c9`). mcp-go 1.5.0 queued the server's roots/list
+  for the standalone GET stream only, so such a client never saw it and every
+  root-dependent call failed after 5 s with "workspace root unavailable".
+  mcp-go 1.6.0 sends it on the tool call's own POST stream; the transport
+  matrix now serves this client like every other.
+
+- **A client that declared no roots is no longer asked for them**
+  (`mache-0e9e92`). `mache serve` sent roots/list to every client on its
+  first root-dependent call, and one that ignores server requests waited out
+  the whole 5 s timeout before `--path` answered it. MCP lets a server ask
+  only a client that offered roots; the install gate now fails if that first
+  call takes 3 s.
+
+- **A custom smell rule written against ley-line-open's old column names is
+  told what to read instead** (`mache-773df8`). Since v0.22.0 (projection-v6),
+  a rule that names `_ast`, `nodes`, `node_defs` or `node_refs` in `Requires`
+  and reads their old columns failed with only SQLite's `no such column`. The
+  error now adds which view to read (`v_ast`, `v_nodes`, `v_defs`, `v_refs`)
+  and the change behind it (`mache-be17ce`). Such a rule still runs on a
+  projection-v4 db.
+
+- **A directory listing on the direct data path says what the engine path
+  says** (`mache-1bf0d8`). `list_directory` (and an NFS directory read) on a
+  data source served from its records left out every file's size, and listed
+  a file whose name is a template as a directory. Each listed file is now
+  rendered once for its size, which is then cached. The engine/direct matrix
+  gains a Listing column that compares `ListChildStats` on both paths; every
+  case agrees.
+
+- **`find-smells --format sarif` honors `--baseline`, and the action passes it**
+  (`mache-5307d5`). SARIF used to carry every finding, so code-scanning showed a
+  consumer's whole grandfathered baseline as open alerts on each push to main
+  (389 on rosary, whose ratchet reported 0 new). With `--baseline`, SARIF now
+  carries only the findings above it, the set the gate fails on. The gate
+  itself still sees every finding. Consumers' existing alerts close as fixed on
+  the first main push after they bump the action pin. `find-smells` also no
+  longer hangs when run without a cobra context, as tests calling `RunE`
+  directly do: the nil context panicked in `db.Conn` and the deferred
+  `db.Close` deadlocked.
+
+- **The direct data path renders templated file names, and refuses the two
+  schema features it cannot honour** (`mache-b33274`). A file named
+  `{{.kind}}.txt` is rendered per record, where the direct path used to write
+  the template text as the name and no lookup reached it. A selector inside a
+  record (`$.tools[*]`, a filter) and a templated root name are refused when
+  the db is opened, naming the node and pointing to `mache --out`; they used
+  to be accepted and served as a partial tree. The engine/direct matrix now
+  has no unexplained disagreement: ten cases agree and two are refusals.
+
+- **A missing field renders empty, never as `<no value>`** (`mache-b33274`).
+  Go's template engine prints a missing map key as the text `<no value>`, so
+  a file could hold that text and a directory could be named it, a value no
+  record had. Every printing template action now prints a missing value as
+  empty; `default`, `if`, `range` and `with` behave as before.
+
+- **A record whose name renders empty is kept as `_unnamed`, with no symbol**
+  (`mache-b33274`). On the engine path it used to be a directory named
+  `<no value>`, which also defined `<no value>` as a symbol shared by every
+  such record; on the direct path the record was dropped. It now keeps its
+  files and references on both paths, defines nothing, and a second one is
+  `_unnamed.2`. The bash, css, dockerfile, markdown and sql presets name
+  some constructs from a field no walker sets, so those nodes move from
+  `<no value>` to `_unnamed`.
+
+- **A data source served straight from its records agrees with `mache --out`
+  on three more things** (`mache-b33274`, `mache-299113`). Measured by a
+  committed matrix of twelve planted cases
+  (`internal/ingest/testdata/engine_direct_matrix.md`):
+
+  - two records that render the same directory are both served, the second
+    as `Name.2`, where the direct path served only one of them;
+  - a name containing `/` or `%` is escaped the same way on both paths, where
+    the direct path made the node unreachable;
+  - a file whose content renders empty is kept, as an empty file, on every
+    path. The engine and source projections used to drop it, so a field that
+    is present but empty looked the same as no field, and the file could not
+    be written to.
+
+- **`get_impact` no longer returns only the root for a node with two names**
+  (`mache-61faa0`). A node can define more than one token: a module its full
+  name and its short one, a method `Type.Method` and `Method`. The caller
+  lookup took one of them, by storage order, so a module whose short name
+  came first showed no callers in `get_impact` while `find_callers` listed
+  twenty. Callers are now the union over every token a node defines, derived
+  in one place for `get_impact`, `get_dataflow`, `list_directory` and the
+  mount's `callers/`, so those four cannot disagree. Known limit: the short
+  name is unioned even when other definitions share it, so a Rust
+  `T::new` is credited with every bare `new(...)` call in the tree
+  (`mache-3d2618`).
+
+- **`get_overview` is fast again in `--mount` mode** (`mache-553d34`). Making
+  its totals exact (`mache-ddb631`) sent every graph that cannot count itself
+  down a 100,000-node walk with a lookup per node, and a `--mount` composite
+  is one: 14 s per call on mache's own tree, for the tool agents call first.
+  A composite's totals are now the sum of its mounts' own (0.2 s, and equal to
+  serving each tree alone), and the fallback walk is bounded by 2,000
+  directory listings, reading child kinds from each listing. A walk that stops
+  there still sets `totals_truncated`.
+
+- **`mache --out` on JSON data is linear again** (`mache-35e730`). Every
+  record re-listed all the children its shared parent directory had so far,
+  twice, from the index being written, and discarded the answer: the SQLite
+  writer derives children from each row's parent and never reads them from a
+  node. Time quadrupled with each doubling of the records: 16,000 took 295 s
+  on the reporter's machine and the 164,464-record Lean graph an estimated 28
+  hours, against 4 minutes for the same JSON in `mache serve`. 16,000 records
+  now take about 2 s where they took 29 s on the same machine, and the
+  database written is identical row for row.
+
+- **`get_overview` totals count the whole graph** (`mache-ddb631`, #820). For
+  a data projection, `total_dirs` and `total_files` counted only the top two
+  levels: 316 directories and 0 files for a graph of 164k and 658k. They are
+  now a single count where the graph can give one, else a full walk; a walk
+  that stops at its 100,000-node cap sets `totals_truncated`. Source-tree
+  projections, which count source files, are unchanged.
+
+- **`mache serve --http <source>` serves the positional source to clients
+  that declare no MCP roots** (`mache-c0bbfd`, #818). Since v0.21.1 only
+  `--stdio` honoured it; an HTTP daemon accepted the argument and then failed
+  every rootless tool call with `workspace root unavailable`. Startup now logs
+  what a rootless session will be served, and `--path`'s help no longer
+  claims a working-directory default it never had.
+
+- **A relative `serve --schema` resolves against the working directory**
+  (`mache-c0c865`, #820). With a positional data file it used to be joined
+  onto the file itself (`data.json/schema.json`). A relative path not found in
+  the working directory still resolves against the project directory, or the
+  data file's parent; with `--mount` it resolves inside each mount.
+
+- **`mache --out` exports JSON data instead of mounting it** (`mache-eb0278`,
+  #820). Every source now exports through one path, and `--out` needs no
+  mountpoint. A positional argument with `--out` but no `--data` is refused
+  with the `--data` command to run (`mache-09e85f`), rather than silently
+  exporting the default data path; with `--data` it is ignored with a warning.
+
+- **Formatting runs the pinned gofumpt, not the one on PATH** (`mache-198250`).
+  `task fmt:check` installed gofumpt v0.9.2 into GOPATH/bin, then ran
+  whichever `gofumpt` came first on PATH. After a Homebrew upgrade to 0.12.0
+  it failed on dozens of untouched files, and the local gate no longer matched
+  CI. `task fmt`, `task fmt:check` and the pre-commit hook (now
+  `task gofumpt -- -w -extra`) all run `go run mvdan.cc/gofumpt@$GOFUMPT_VERSION`
+  from a single Taskfile var. `TestGofumptRunsThePinnedVersion` fails on any
+  bare `gofumpt` in the Taskfile or the pre-commit config.
+
+- **The managed leyline daemon runs in its own state directory** (`mache-173446`).
+  It used to inherit the working directory of whatever started mache. leyline
+  before v0.31.0 can write an arena grow file at a path relative to that
+  directory (ley-line-open-f68a3a), which put a 2 MiB arena at
+  `internal/mcpserve/.grow` under `go test`, and could put one in a user's
+  repository. The daemon now always starts in `$MACHE_HOME`.
+
+- **Smell scans no longer stall the other tools on a served graph**
+  (`mache-574dd5`). A `find_smells` scan holds one connection for its whole
+  run, about a minute on a large repository, and it drew that connection from
+  the pool every navigation tool uses (four on a served db). A few agents
+  scanning at once held all of it, and `find_definition`, `list_directory`,
+  `read_file` and the rest waited behind them. Scans now reserve from a pool
+  of their own on the same file (two connections, opened on first use, closed
+  with the graph); a scan beyond that waits for another scan or its context,
+  and navigation never waits on a scan.
+
+- **`find_smells` runs every rule on the connection its views were installed on**
+  (`mache-ee4375`). The canonical views and the materialized `v_test_nodes` /
+  `v_doc_refs` tables are TEMP, so they exist only on the connection that
+  created them. The server's graph pool holds four, and a preflight or a rule
+  could land on another one: `no such table`, or a rule silently skipped as
+  unsupported (seen intermittently in the LLO v0.30.0 parity check, #813). The
+  MCP tool, the digest and the CLI now each open one scan, a reserved
+  connection with the vocabulary installed once, and every runner takes that
+  scan. The CLI no longer caps its pool at one connection to get the same
+  effect.
+
+- **Tests no longer leak leyline daemons, and stop them in under a second**
+  (`mache-252d27`). Every test helper that gives a daemon a private home
+  (`mcpharness.IsolatedHome`, the leyline package's `e2eHome`,
+  `lltest.UseWritableTree`, `lltest.StartPinnedDaemon`) now stops the daemon
+  it started before removing that home, and fails the test if any process
+  still names the home afterwards (`internal/procscan`). `IsolatedHome`
+  registered no stop at all, so the daemon a serve-mode test's background
+  embedding trigger spawned led its own process group and outlived the test
+  binary: one orphan per package per run, found as `/tmp/mh*` daemons with
+  ppid 1 up to a day old. The leyline tests did stop theirs, but `t.Cleanup`
+  is last-in-first-out and the stop was registered before the home's
+  `os.RemoveAll`, so SIGTERM reached a daemon whose live db was already
+  unlinked; the v0.29.0 daemon then spends 30s in a pool checkout before its
+  final snapshot fails (measured 30.02s, against 0.04–0.48s with the
+  directory intact), mache's 3s budget expires, and the stop ends in SIGKILL.
+  Stopped first, the daemon exits in under half a second. The `tests/`
+  install gate stops its `mache serve` with SIGTERM instead of SIGKILL, so the
+  server runs its own daemon shutdown as it does under a supervisor.
+
 - **Community IDs and git history are the same on every run and every
   machine** (`mache-82ded3`). `ConnectedComponents` sorted components by size
   alone with an unstable sort, and `get_communities`' full response re-sorted
@@ -665,7 +630,10 @@ bumps may include breaking changes.
   the daemon is not dialed for a graph that records no parserId. Against the
   pinned v0.29.0 daemon a real parse now pushes with defect 0, re-announcing
   an unchanged region holds it at 0, and announcing a region whose member
-  changed makes the daemon count the boundary.
+  changed makes the daemon count the boundary. Known limit: that holds for
+  one topology per daemon. A second `get_communities` granularity leaves the
+  first one's restriction edges in the daemon, and those count as defects
+  (`mache-3d14de`).
 
 - **`mache build --schema` reuses a projection only under the same parser**
   (`mache-3465b9`). The reuse fingerprint named the pinned leyline version,
@@ -755,6 +723,38 @@ bumps may include breaking changes.
   virtual `_diagnostics` file said otherwise. The write now returns an error
   to the writer and leaves no draft, so the mount keeps serving the source as
   it is on disk. A syntax error still drafts, as before.
+
+### Documentation
+
+- **Schema syntax reference** (`mache-4c6120`). `docs/reference/schema.md`
+  documents every field `api/schema.go` accepts — `version`, `table`,
+  `diagrams`, `file_sets`, `nodes`; `name`, `selector`, `refs`,
+  `skip_self_match`, `language`, `include`, `children`, `files`; `name`,
+  `content_template`, `content_source`, `attributes` — with the source kinds
+  it applies to, then selectors and the template context per source kind
+  (JSON engine, direct SQLite, leyline-parsed source), naming and dedup
+  (`.from_<file>`, `.N`), file sets and include, and why data projections
+  are read-only. `docs/reference/schema_test.go` fails when `api/schema.go`
+  gains a field the page does not describe, and projects every schema
+  snippet over the samples on the page, requiring the listed tree. Writing
+  it surfaced five defects, each named where it applies: `attributes.mode`
+  never applied (`mache-5689b3`), `version` never checked (`mache-56b800`),
+  `table` ignored by the engine's `.db` path (`mache-56d7dc`), the direct
+  path ignoring `selector`/`refs`/templated leaf names/`_parent`
+  (`mache-56ff85`), and `{{.doc}}` rendering `<no value>` on an undocumented
+  construct (`mache-5a1f21`). The projection helpers `examples_test.go`
+  used move to `internal/projtest`, shared by both tests.
+- **README and GETTING-STARTED match the build again** (`mache-f091d3`).
+  Each claim was checked against the binary, `--help` and live tool output.
+  The tool list is the 19 tools mache registers, with `semantic_search` marked
+  unavailable on the pinned leyline; a directory source is frozen per session,
+  not live; `_lsp` comes from `leyline lsp --merge-db`, not `leyline parse`;
+  layouts and `find_callers` output show real shapes; `--control` takes a
+  control block and does not reload the schema; FUSE runs through
+  `leyline daemon --backend fuse`; `--infer` is opt-in and tries presets
+  first; `serve --schema` on a directory is documented as ignored
+  (`mache-eade2e`). README gains a commands and environment-variable
+  reference (`MACHE_HOME`, `MACHE_NO_LEYLINE`, `MACHE_LEYLINE_BINARY`, ...).
 
 ## [v0.22.0] — 2026-10-15
 
