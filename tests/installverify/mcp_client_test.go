@@ -29,13 +29,11 @@ import (
 // small: POST JSON-RPC, read the session id out of the Mcp-Session-Id response
 // header, echo it on every subsequent call.
 //
-// One behaviour worth writing down, because it costs an unexplained 5s stall
-// and then a confusing error otherwise: a client that does not implement the
-// MCP ROOTS protocol cannot answer the server's roots/list request, so
-// root-dependent tools time out and return "workspace root unavailable". This
-// client does not implement roots — it does not need to, because the harness
-// starts mache with an explicit `--path`, which makes the server resolve the
-// session against that directory instead of asking.
+// This client declares no MCP roots and answers no server request. The harness
+// starts mache with an explicit `--path`, which serves such a client that
+// directory. The server must not ask it for roots at all: a server request this
+// client ignores is a 5 s stall on its first call, which
+// TestInstalledMacheServesCorrectResults now fails on.
 
 const (
 	// mcpProtocolVersion is the revision this client negotiates. Pinned, not
@@ -53,9 +51,12 @@ type mcpClient struct {
 	nextID  int
 }
 
-// rpcResponse is the subset of a JSON-RPC response this gate reads.
+// rpcResponse is the subset of a JSON-RPC message this gate reads. A message
+// with a Method is the server's own request or notification, not the answer.
 type rpcResponse struct {
-	Error *struct {
+	ID     json.RawMessage `json:"id"`
+	Method string          `json:"method"`
+	Error  *struct {
 		Code    int    `json:"code"`
 		Message string `json:"message"`
 	} `json:"error"`
@@ -114,36 +115,61 @@ func (c *mcpClient) post(ctx context.Context, method string, params any) (*rpcRe
 	if resp.StatusCode >= 400 {
 		return nil, resp.Header, fmt.Errorf("%s: HTTP %d: %s", method, resp.StatusCode, strings.TrimSpace(string(raw)))
 	}
-	payload := unwrapSSE(resp.Header.Get("Content-Type"), raw)
-	if len(bytes.TrimSpace(payload)) == 0 {
+	messages := unwrapSSE(resp.Header.Get("Content-Type"), raw)
+	if len(messages) == 0 {
 		return nil, resp.Header, nil // accepted notification
 	}
-	var out rpcResponse
-	if err := json.Unmarshal(payload, &out); err != nil {
-		return nil, resp.Header, fmt.Errorf("%s: decode response %q: %w", method, string(payload), err)
+	for _, payload := range messages {
+		var out rpcResponse
+		if err := json.Unmarshal(payload, &out); err != nil {
+			return nil, resp.Header, fmt.Errorf("%s: decode response %q: %w", method, string(payload), err)
+		}
+		if out.Method != "" {
+			continue // the server's own request on this stream; this client answers none
+		}
+		if out.Error != nil {
+			return nil, resp.Header, fmt.Errorf("%s: JSON-RPC error %d: %s", method, out.Error.Code, out.Error.Message)
+		}
+		return &out, resp.Header, nil
 	}
-	if out.Error != nil {
-		return nil, resp.Header, fmt.Errorf("%s: JSON-RPC error %d: %s", method, out.Error.Code, out.Error.Message)
-	}
-	return &out, resp.Header, nil
+	return nil, resp.Header, fmt.Errorf("%s: no response among the %d message(s) on the stream: %q", method, len(messages), string(raw))
 }
 
-// unwrapSSE extracts the JSON payload from an event-stream body. Streamable
-// HTTP may answer either as application/json or as a one-event SSE frame; both
-// carry the same JSON-RPC message.
-func unwrapSSE(contentType string, raw []byte) []byte {
+// unwrapSSE returns the JSON-RPC messages in a response body. Streamable HTTP
+// answers either as application/json (one message) or as an event stream,
+// which may carry the server's own requests before the answer: one message
+// per event, its data lines joined.
+func unwrapSSE(contentType string, raw []byte) [][]byte {
 	if !strings.Contains(contentType, "text/event-stream") {
-		return raw
+		if len(bytes.TrimSpace(raw)) == 0 {
+			return nil
+		}
+		return [][]byte{raw}
 	}
-	var buf bytes.Buffer
+	var (
+		out [][]byte
+		buf bytes.Buffer
+	)
+	flush := func() {
+		if buf.Len() > 0 {
+			out = append(out, bytes.Clone(buf.Bytes()))
+			buf.Reset()
+		}
+	}
 	sc := bufio.NewScanner(bytes.NewReader(raw))
 	sc.Buffer(make([]byte, 0, 64*1024), 16*1024*1024)
 	for sc.Scan() {
-		if line, ok := strings.CutPrefix(sc.Text(), "data:"); ok {
-			buf.WriteString(strings.TrimSpace(line))
+		line := sc.Text()
+		if strings.TrimSpace(line) == "" {
+			flush() // a blank line ends an event
+			continue
+		}
+		if data, ok := strings.CutPrefix(line, "data:"); ok {
+			buf.WriteString(strings.TrimSpace(data))
 		}
 	}
-	return buf.Bytes()
+	flush()
+	return out
 }
 
 // initialize performs the MCP handshake and captures the session id, which
@@ -195,9 +221,8 @@ func (c *mcpClient) callTool(ctx context.Context, name string, args map[string]a
 // and blocks until the endpoint answers an initialize, returning a ready
 // client. The process is killed and its output dumped on failure.
 //
-// --path is not optional here: without it the server asks the client for MCP
-// roots, which this client does not implement, and every tool call fails with
-// "workspace root unavailable" after a 5s stall.
+// --path is not optional here: this client offers no MCP roots, so without it
+// every tool call is refused for want of a workspace.
 func startServe(t *testing.T, bin, dbPath, basePath string) *mcpClient {
 	t.Helper()
 	port := testport.Free(t)

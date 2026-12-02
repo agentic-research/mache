@@ -530,10 +530,15 @@ func rememberResolvedRoot(rootPath, how string) {
 
 // discoverSessionRoot asks the client for its first workspace root. The short
 // timeout keeps unsupported or non-responsive clients from blocking a tool
-// call indefinitely.
+// call indefinitely. A client that offered no roots is not asked at all: MCP
+// forbids it, and one that ignored the request paid the whole timeout on its
+// first call, even under --path (mache-0e9e92).
 func discoverSessionRoot(ctx context.Context, session server.ClientSession) (string, error) {
 	rootsSession, ok := session.(server.SessionWithRoots)
 	if !ok {
+		return "", fmt.Errorf("client does not support MCP roots")
+	}
+	if info, ok := session.(server.SessionWithClientInfo); ok && info.GetClientCapabilities().Roots == nil {
 		return "", fmt.Errorf("client does not support MCP roots")
 	}
 
